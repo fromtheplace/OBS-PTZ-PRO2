@@ -72,9 +72,9 @@ private:
 	uint32_t prevButtons_ = 0;
 
 	// held velocities from on-screen buttons and from the joystick
-	float uiPan_ = 0, uiTilt_ = 0, uiZoom_ = 0;
-	float joyPan_ = 0, joyTilt_ = 0, joyZoom_ = 0;
-	float lastSent_[3] = {1e9f, 1e9f, 1e9f};
+	float uiPan_ = 0, uiTilt_ = 0, uiZoom_ = 0, uiFocus_ = 0;
+	float joyPan_ = 0, joyTilt_ = 0, joyZoom_ = 0, joyFocus_ = 0;
+	float lastSent_[4] = {1e9f, 1e9f, 1e9f, 1e9f};
 
 	int learnButton_ = -1;
 	int learnAxis_ = -1;
@@ -86,6 +86,8 @@ private:
 	QPushButton *refreshBtn_ = nullptr;
 	QPushButton *connectBtn_ = nullptr;
 	QPushButton *afBtn_ = nullptr;
+	QSlider *focusSlider_ = nullptr;
+	QLabel *focusLabel_ = nullptr;
 	QSlider *speedSlider_ = nullptr;
 	QLabel *speedLabel_ = nullptr;
 	QLabel *statusLabel_ = nullptr;

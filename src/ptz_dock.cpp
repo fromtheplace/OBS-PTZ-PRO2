@@ -80,7 +80,7 @@ PtzDock::~PtzDock()
 		slowTimer_->stop();
 	cfg_.save();
 	if (camera_) {
-		camera_->setVelocity(0, 0, 0);
+		camera_->setVelocity(0, 0, 0, 0);
 		camera_->close();
 	}
 }
@@ -160,6 +160,41 @@ void PtzDock::buildUi()
 	connect(afBtn_, &QPushButton::toggled, this, [this](bool on) { camera_->setAutofocus(on); });
 	root->addLayout(pad, 1);
 
+	// manual focus: [-] [slider] [+]  (moving any of these switches autofocus off)
+	auto *focusRow = new QHBoxLayout();
+	focusRow->addWidget(new QLabel(tr("Focus"), this));
+	QPushButton *fminus = new QPushButton(QString::fromUtf8("\xE2\x88\x92"), this);
+	QPushButton *fplus = new QPushButton("+", this);
+	for (QPushButton *b : {fminus, fplus}) {
+		b->setFixedWidth(30);
+		b->setFocusPolicy(Qt::NoFocus);
+	}
+	fminus->setToolTip(tr("Lower focus value (hold). Switches autofocus off."));
+	fplus->setToolTip(tr("Higher focus value (hold). Switches autofocus off."));
+	focusSlider_ = new QSlider(Qt::Horizontal, this);
+	focusSlider_->setRange(0, 255);
+	focusSlider_->setEnabled(false);
+	focusLabel_ = new QLabel("-", this);
+	focusLabel_->setMinimumWidth(30);
+	focusRow->addWidget(fminus);
+	focusRow->addWidget(focusSlider_, 1);
+	focusRow->addWidget(fplus);
+	focusRow->addWidget(focusLabel_);
+	root->addLayout(focusRow);
+	connect(fminus, &QPushButton::pressed, this, [this] { uiFocus_ = -1; applyVelocity(); });
+	connect(fminus, &QPushButton::released, this, [this] { uiFocus_ = 0; applyVelocity(); });
+	connect(fplus, &QPushButton::pressed, this, [this] { uiFocus_ = 1; applyVelocity(); });
+	connect(fplus, &QPushButton::released, this, [this] { uiFocus_ = 0; applyVelocity(); });
+	// Programmatic updates use QSignalBlocker, so any valueChanged here came from the user.
+	connect(focusSlider_, &QSlider::valueChanged, this, [this](int v) {
+		focusLabel_->setText(QString::number(v));
+		if (afBtn_->isChecked()) {
+			QSignalBlocker b(afBtn_);
+			afBtn_->setChecked(false);
+		}
+		camera_->setFocus(v);
+	});
+
 	// speed
 	auto *speedRow = new QHBoxLayout();
 	speedRow->addWidget(new QLabel(tr("Speed"), this));
@@ -224,6 +259,7 @@ void PtzDock::configChanged()
 {
 	camera_->setSpeed(cfg_.speed / 100.0f, cfg_.slowWhenZoomed);
 	camera_->invert(cfg_.invertCamPan, cfg_.invertCamTilt);
+	camera_->setPtMode(cfg_.ptMode);
 	cfg_.save();
 }
 
@@ -299,14 +335,23 @@ void PtzDock::connectCamera()
 		QSignalBlocker b(afBtn_);
 		afBtn_->setChecked(s.autofocus);
 	}
+	if (s.focusRange.valid) {
+		QSignalBlocker b(focusSlider_);
+		focusSlider_->setRange(static_cast<int>(s.focusRange.min), static_cast<int>(s.focusRange.max));
+		focusSlider_->setSingleStep(static_cast<int>(s.focusRange.step));
+		focusSlider_->setValue(static_cast<int>(s.focus));
+		focusLabel_->setText(QString::number(s.focus));
+	}
+	focusSlider_->setEnabled(s.focusRange.valid);
 	connectBtn_->setText(tr("Disconnect"));
 	wasConnected_ = true;
-	lastSent_[0] = lastSent_[1] = lastSent_[2] = 1e9f;
+	lastSent_[0] = lastSent_[1] = lastSent_[2] = lastSent_[3] = 1e9f;
 }
 
 void PtzDock::disconnectCamera()
 {
-	camera_->setVelocity(0, 0, 0);
+	camera_->setVelocity(0, 0, 0, 0);
+	focusSlider_->setEnabled(false);
 	camera_->close();
 	connectBtn_->setText(tr("Connect"));
 	setStatus(tr("Disconnected"));
@@ -334,12 +379,14 @@ void PtzDock::applyVelocity()
 	const float p = std::clamp(uiPan_ + joyPan_, -1.0f, 1.0f);
 	const float t = std::clamp(uiTilt_ + joyTilt_, -1.0f, 1.0f);
 	const float z = std::clamp(uiZoom_ + joyZoom_, -1.0f, 1.0f);
-	if (p == lastSent_[0] && t == lastSent_[1] && z == lastSent_[2])
+	const float f = std::clamp(uiFocus_ + joyFocus_, -1.0f, 1.0f);
+	if (p == lastSent_[0] && t == lastSent_[1] && z == lastSent_[2] && f == lastSent_[3])
 		return;
 	lastSent_[0] = p;
 	lastSent_[1] = t;
 	lastSent_[2] = z;
-	camera_->setVelocity(p, t, z);
+	lastSent_[3] = f;
+	camera_->setVelocity(p, t, z, f);
 }
 
 void PtzDock::poll()
@@ -349,7 +396,7 @@ void PtzDock::poll()
 		if (!s.ok) {
 			joy_ = JoyState();
 			reader_.close();
-			joyPan_ = joyTilt_ = joyZoom_ = 0;
+			joyPan_ = joyTilt_ = joyZoom_ = joyFocus_ = 0;
 			prevButtons_ = 0;
 			applyVelocity();
 			emit joystickListChanged();
@@ -383,7 +430,7 @@ void PtzDock::processJoystick(const JoyState &s)
 				break;
 			}
 		}
-		joyPan_ = joyTilt_ = joyZoom_ = 0;
+		joyPan_ = joyTilt_ = joyZoom_ = joyFocus_ = 0;
 		applyVelocity();
 		return;
 	}
@@ -400,7 +447,7 @@ void PtzDock::processJoystick(const JoyState &s)
 				break;
 			}
 		}
-		joyPan_ = joyTilt_ = joyZoom_ = 0;
+		joyPan_ = joyTilt_ = joyZoom_ = joyFocus_ = 0;
 		applyVelocity();
 		return;
 	}
@@ -436,6 +483,11 @@ void PtzDock::processJoystick(const JoyState &s)
 		zoom += 0.8f;
 	if (held(ActZoomOut))
 		zoom -= 0.8f;
+	float focus = 0.0f;
+	if (held(ActFocusNear))
+		focus -= 0.8f;
+	if (held(ActFocusFar))
+		focus += 0.8f;
 
 	if (edge(ActHome))
 		camera_->home();
@@ -453,6 +505,7 @@ void PtzDock::processJoystick(const JoyState &s)
 	joyPan_ = std::clamp(pan, -1.0f, 1.0f);
 	joyTilt_ = std::clamp(tilt, -1.0f, 1.0f);
 	joyZoom_ = std::clamp(zoom, -1.0f, 1.0f);
+	joyFocus_ = std::clamp(focus, -1.0f, 1.0f);
 	applyVelocity();
 }
 
@@ -543,7 +596,7 @@ void PtzDock::refreshJoysticks(bool force)
 void PtzDock::selectJoystick(int id)
 {
 	reader_.close();
-	joyPan_ = joyTilt_ = joyZoom_ = 0;
+	joyPan_ = joyTilt_ = joyZoom_ = joyFocus_ = 0;
 	prevButtons_ = 0;
 	joy_ = JoyState();
 	if (id < 0) {
@@ -587,8 +640,22 @@ void PtzDock::slowTick()
 {
 	const CameraState s = camera_->state();
 	if (s.connected) {
-		setStatus(tr("Pan %1   Tilt %2   Zoom %3").arg(s.pan).arg(s.tilt).arg(s.zoom));
+		setStatus(tr("Pan/tilt: %1\nPan %2   Tilt %3   Zoom %4")
+				  .arg(s.usingRelative ? tr("relative (speed)") : tr("absolute"))
+				  .arg(s.pan)
+				  .arg(s.tilt)
+				  .arg(s.zoom));
+		if (s.focusRange.valid && !focusSlider_->isSliderDown()) {
+			QSignalBlocker b(focusSlider_);
+			focusSlider_->setValue(static_cast<int>(s.focus));
+			focusLabel_->setText(QString::number(s.focus));
+		}
+		if (s.autofocusSupported && afBtn_->isChecked() != s.autofocus) {
+			QSignalBlocker b(afBtn_);
+			afBtn_->setChecked(s.autofocus);
+		}
 	} else if (wasConnected_) {
+		focusSlider_->setEnabled(false);
 		// the worker gave up (unplugged or powered off)
 		camera_->close();
 		connectBtn_->setText(tr("Connect"));
@@ -699,6 +766,19 @@ PtzSettingsDialog::PtzSettingsDialog(PtzDock *dock, QWidget *parent) : QDialog(p
 	deadzoneLabel_ = new QLabel(QString("%1%").arg(cfg.deadzone), feelBox);
 	feelLay->addWidget(deadzone_, 0, 1);
 	feelLay->addWidget(deadzoneLabel_, 0, 2);
+	feelLay->addWidget(new QLabel(tr("Pan/tilt method"), feelBox), 5, 0);
+	auto *modeCombo = new QComboBox(feelBox);
+	modeCombo->addItem(tr("Auto (recommended)"), PtAuto);
+	modeCombo->addItem(tr("Relative speed commands"), PtRelative);
+	modeCombo->addItem(tr("Absolute positions"), PtAbsolute);
+	modeCombo->setCurrentIndex(std::clamp(cfg.ptMode, 0, 2));
+	feelLay->addWidget(modeCombo, 5, 1, 1, 2);
+	connect(modeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, modeCombo](int) {
+		if (building_)
+			return;
+		dock_->config().ptMode = modeCombo->currentData().toInt();
+		dock_->configChanged();
+	});
 	curve_ = new QCheckBox(tr("Fine control near the centre (curved response)"), feelBox);
 	curve_->setChecked(cfg.fineCurve);
 	slow_ = new QCheckBox(tr("Slow pan/tilt when zoomed in"), feelBox);

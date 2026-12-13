@@ -7,7 +7,8 @@
 
 const char *const kActionNames[ActCount] = {"Home",     "Zoom in",  "Zoom out", "Toggle autofocus", "Save modifier",
 					    "Preset 1", "Preset 2", "Preset 3", "Preset 4",
-					    "Preset 5", "Preset 6", "Preset 7", "Preset 8"};
+					    "Preset 5", "Preset 6", "Preset 7", "Preset 8",
+					    "Focus -",  "Focus +"};
 
 Config::Config()
 {
@@ -63,6 +64,7 @@ void Config::load()
 	fineCurve = getb("fine_curve", fineCurve);
 	slowWhenZoomed = getb("slow_when_zoomed", slowWhenZoomed);
 	speed = geti("speed", speed);
+	ptMode = geti("pt_mode", ptMode);
 
 	if (obs_data_array_t *arr = obs_data_get_array(d, "buttons")) {
 		size_t n = obs_data_array_count(arr);
@@ -110,6 +112,7 @@ void Config::save() const
 	obs_data_set_bool(d, "fine_curve", fineCurve);
 	obs_data_set_bool(d, "slow_when_zoomed", slowWhenZoomed);
 	obs_data_set_int(d, "speed", speed);
+	obs_data_set_int(d, "pt_mode", ptMode);
 
 	obs_data_array_t *barr = obs_data_array_create();
 	for (int i = 0; i < ActCount; ++i) {

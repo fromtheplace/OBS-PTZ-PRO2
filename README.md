@@ -5,7 +5,7 @@ with a USB joystick. It does not use VISCA or IP, it talks to the camera the sam
 own software does (DirectShow `IAMCameraControl`), and it can run while OBS is using the camera.
 
 ## Features
-- Dock with 8-way pad, home, zoom in/out, autofocus toggle, speed slider
+- Dock with 8-way pad, home, zoom in/out, autofocus toggle, **manual focus slider with -/+ buttons**, speed slider
 - 8 presets (left-click recall, right-click save/clear)
 - Any generic USB joystick (WinMM): pan/tilt/zoom axes, POV hat, buttons
 - "Learn" buttons for axes and buttons, live axis/button readout, dead zone, curve, invert
@@ -33,6 +33,21 @@ cmake --build --preset windows-x64
    (twist-zoom sticks usually use R). Use **Invert** if a direction is backwards.
 4. Assign buttons: click a row, press the physical button. Hold the *Save modifier* button and press
    a preset button to store a preset from the joystick.
+
+## How pan/tilt works (v1.1)
+The PTZ Pro 2 ignores absolute pan/tilt positions through DirectShow on Windows. Logitech-camera tools
+move it with *relative speed commands*, which this plugin now uses by default
+(*Joystick and settings -> Pan/tilt method -> Auto*). Speed is set by pulsing those commands, so the stick
+and the Speed slider still give you fine control. Zoom and focus use absolute positions.
+
+## Manual focus
+Hold **-** / **+** next to the Focus slider, drag the slider, or map "Focus -" / "Focus +" to joystick
+buttons. Touching any of them switches autofocus off; press **AF** to turn it back on.
+
+## Troubleshooting log
+On every connect the plugin writes a capability table (every camera-control property, its range and
+result code) plus the relative-movement probe result to the OBS log
+(Help -> Log Files -> View Current Log, search for `ptz-pro2-control`).
 
 ## Notes
 - Close Logi Tune / Camera Settings while using the dock; two apps fighting over the camera is the

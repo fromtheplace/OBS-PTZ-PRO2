@@ -28,10 +28,17 @@ struct CameraState {
 	AxisRange panRange;
 	AxisRange tiltRange;
 	AxisRange zoomRange;
+	long focus = 0;
+	AxisRange focusRange;
 	bool autofocus = true;
 	bool autofocusSupported = false;
+	bool relativeAvailable = false; // pan/tilt can be driven with relative (speed) commands
+	bool usingRelative = false;     // method currently in use for pan/tilt
 	std::string error;
 };
+
+// How pan/tilt are driven. The PTZ Pro 2 only responds to relative commands on Windows.
+enum PtMode { PtAuto = 0, PtRelative = 1, PtAbsolute = 2 };
 
 class PtzCamera {
 public:
@@ -44,8 +51,9 @@ public:
 	virtual void close() = 0;
 	virtual bool isOpen() const = 0;
 
-	// Velocities are -1..1. +pan = right, +tilt = up, +zoom = in.
-	virtual void setVelocity(float pan, float tilt, float zoom) = 0;
+	// Velocities are -1..1. +pan = right, +tilt = up, +zoom = in, +focus = higher focus value.
+	virtual void setVelocity(float pan, float tilt, float zoom, float focus) = 0;
+	virtual void setPtMode(int mode) = 0; // PtMode
 	// scale 0..1 is the overall speed; slowWhenZoomed reduces pan/tilt speed at long zoom.
 	virtual void setSpeed(float scale, bool slowWhenZoomed) = 0;
 	virtual void invert(bool pan, bool tilt) = 0;
@@ -53,6 +61,7 @@ public:
 	virtual void moveTo(long pan, long tilt, long zoom) = 0;
 	virtual void home() = 0;
 	virtual void setAutofocus(bool on) = 0;
+	virtual void setFocus(long value) = 0; // manual focus; turns autofocus off
 
 	virtual CameraState state() const = 0;
 };

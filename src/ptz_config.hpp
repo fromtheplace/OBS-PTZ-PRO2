@@ -15,6 +15,8 @@ enum Action {
 	ActPreset6,
 	ActPreset7,
 	ActPreset8,
+	ActFocusNear, // appended at the end so saved button maps from earlier versions stay valid
+	ActFocusFar,
 	ActCount
 };
 
@@ -44,6 +46,7 @@ struct Config {
 	int deadzone = 12; // percent
 	bool fineCurve = true;
 	bool slowWhenZoomed = true;
+	int ptMode = 0; // 0 auto, 1 relative, 2 absolute (see PtMode)
 	int speed = 50; // percent
 	int buttons[ActCount];
 	Preset presets[kPresetCount];
